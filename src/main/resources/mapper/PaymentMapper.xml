@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.portfolio.payment.mapper.PaymentMapper">
+
+    <!-- 결제 조회 공통 컬럼 -->
+    <sql id="paymentColumns">
+
+        P.PAYMENT_ID
+        , P.MERCHANT_UID
+        , P.MEMBER_ID
+        , P.BASKET_GROUP_ID
+        , P.PG_TYPE
+        , P.TRANSACTION_ID
+        , P.AMOUNT
+        , P.PAYMENT_STATUS
+        , P.FAIL_MESSAGE
+        , P.CREATE_DATE
+        , P.UPDATE_DATE
+        , P.PAYMENT_DATE
+
+    </sql>
+
+    <!-- 결제 요청 등록 -->
+    <insert id="insertPayment"
+            parameterType="com.portfolio.payment.entity.PaymentEntity"
+            useGeneratedKeys="true"
+            keyProperty="paymentId"
+            keyColumn="PAYMENT_ID">
+
+        INSERT INTO PAYMENT (
+            MERCHANT_UID
+            , MEMBER_ID
+            , BASKET_GROUP_ID
+            , PG_TYPE
+            , AMOUNT
+            , PAYMENT_STATUS
+        ) VALUES (
+            #{merchantUid}
+            , #{memberId}
+            , #{basketGroupId}
+            , #{pgType}
+            , #{amount}
+            , #{paymentStatus}
+        )
+
+    </insert>
+
+    <!-- 결제 ID 조회 -->
+    <select id="findByPaymentId"
+            resultType="com.portfolio.payment.entity.PaymentEntity">
+
+        SELECT  <include refid="paymentColumns"/>
+        FROM    PAYMENT P
+        WHERE   P.PAYMENT_ID = #{paymentId}
+
+    </select>
+
+    <!-- 결제 요청번호 조회 -->
+    <select id="findByMerchantUid"
+            resultType="com.portfolio.payment.entity.PaymentEntity">
+
+        SELECT  <include refid="paymentColumns"/>
+        FROM    PAYMENT P
+        WHERE   P.MERCHANT_UID = #{merchantUid}
+
+    </select>
+
+    <!-- 결제 대기금액 조회 -->
+    <select id="findPendingAmount"
+            resultType="long">
+
+        SELECT  COALESCE(SUM(P.AMOUNT), 0)
+        FROM    PAYMENT P
+        WHERE   P.MEMBER_ID = #{memberId}
+                AND P.PAYMENT_STATUS = 'WAIT'
+
+    </select>
+
+    <!-- 기존 주문 존재 여부 -->
+    <select id="countExistingOrder"
+            resultType="int">
+
+        SELECT  COUNT(*)
+        FROM    ORDERS O
+        WHERE   O.MEMBER_ID = #{memberId}
+                AND O.BASKET_GROUP_ID = #{basketGroupId}
+
+    </select>
+
+    <!-- 진행 중이거나 승인된 결제 존재 여부 -->
+    <select id="countActivePayment"
+            resultType="int">
+
+        SELECT  COUNT(*)
+        FROM    PAYMENT P
+        WHERE   P.MEMBER_ID = #{memberId}
+                AND P.BASKET_GROUP_ID = #{basketGroupId}
+                AND P.PAYMENT_STATUS IN ('WAIT', 'SUCCESS')
+
+    </select>
+
+	<!-- 결제 정보 조회 및 행 잠금 -->
+	<select id="findByPaymentIdForUpdate"
+			resultType="com.portfolio.payment.entity.PaymentEntity">
+
+		SELECT  <include refid="paymentColumns"/>
+		FROM    PAYMENT P
+		WHERE   P.PAYMENT_ID = #{paymentId}
+		FOR UPDATE
+
+	</select>
+
+
+	<!-- CALLBACK 결제 결과 반영 -->
+	<update id="updateCallbackResult">
+
+		UPDATE  PAYMENT
+		SET     TRANSACTION_ID = #{transactionId}
+				, PAYMENT_STATUS = #{status}
+				, UPDATE_DATE = CURRENT_TIMESTAMP
+				, PAYMENT_DATE = CASE
+									WHEN #{status} = 'SUCCESS'
+									THEN CURRENT_TIMESTAMP
+									ELSE NULL
+								 END
+				, FAIL_MESSAGE = CASE
+									WHEN #{status} = 'FAILED'
+									THEN 'Mock PG payment failed'
+									ELSE NULL
+								 END
+		WHERE   PAYMENT_ID = #{paymentId}
+				AND PAYMENT_STATUS = 'WAIT'
+
+	</update>
+
+
+	<!-- 결제 승인 후 주문 생성 -->
+	<insert id="insertOrder">
+
+		INSERT INTO ORDERS (
+			PAYMENT_ID
+			, MEMBER_ID
+			, BASKET_GROUP_ID
+			, ORDER_AMOUNT
+			, ORDER_STATUS
+		)
+		SELECT  P.PAYMENT_ID
+				, P.MEMBER_ID
+				, P.BASKET_GROUP_ID
+				, P.AMOUNT
+				, 'COMPLETED'
+		FROM    PAYMENT P
+		WHERE   P.PAYMENT_ID = #{paymentId}
+				AND P.PAYMENT_STATUS = 'SUCCESS'
+
+	</insert>
+
+
+	<!-- CALLBACK 수신 이력 등록 -->
+	<insert id="insertCallbackLog">
+
+		INSERT INTO PAYMENT_CALLBACK_LOG (
+			MERCHANT_UID
+			, TRANSACTION_ID
+			, CALLBACK_STATUS
+			, CALLBACK_AMOUNT
+			, BEFORE_STATUS
+			, AFTER_STATUS
+			, APPLIED_YN
+			, RESULT_MESSAGE
+		) VALUES (
+			#{merchantUid}
+			, #{transactionId}
+			, #{callbackStatus}
+			, #{callbackAmount}
+			, #{beforeStatus}
+			, #{afterStatus}
+			, #{appliedYn}
+			, #{resultMessage}
+		)
+
+	</insert>
+
+</mapper>

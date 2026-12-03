@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.portfolio.payment.mapper.OrderMapper">
+
+    <!-- 주문 조회 공통 컬럼 -->
+    <sql id="orderColumns">
+
+        O.ORDER_ID
+        , O.PAYMENT_ID
+        , O.MEMBER_ID
+        , O.BASKET_GROUP_ID
+        , O.ORDER_AMOUNT
+        , O.ORDER_STATUS
+        , O.CREATE_DATE
+        , O.UPDATE_DATE
+
+        , P.MERCHANT_UID
+        , P.PG_TYPE
+        , P.TRANSACTION_ID
+        , P.PAYMENT_STATUS
+        , P.PAYMENT_DATE
+
+    </sql>
+
+
+    <!-- 주문 목록 조회 -->
+    <select id="findAll"
+            resultType="com.portfolio.payment.entity.OrderEntity">
+
+        SELECT  <include refid="orderColumns"/>
+        FROM    ORDERS O
+                INNER JOIN PAYMENT P
+                    ON P.PAYMENT_ID = O.PAYMENT_ID
+
+        <where>
+            <if test="memberId != null and memberId != ''">
+                O.MEMBER_ID = #{memberId}
+            </if>
+        </where>
+
+        ORDER BY O.ORDER_ID DESC
+
+    </select>
+
+
+    <!-- 주문 단건 조회 -->
+    <select id="findByOrderId"
+            resultType="com.portfolio.payment.entity.OrderEntity">
+
+        SELECT  <include refid="orderColumns"/>
+        FROM    ORDERS O
+                INNER JOIN PAYMENT P
+                    ON P.PAYMENT_ID = O.PAYMENT_ID
+        WHERE   O.ORDER_ID = #{orderId}
+
+    </select>
+
+</mapper>

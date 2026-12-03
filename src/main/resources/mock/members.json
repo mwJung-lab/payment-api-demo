@@ -1,0 +1,23 @@
+[
+  {
+    "member_id": "DEMO_MEMBER_01",
+    "buy_status": "ACTIVE",
+    "limit_once": 100000,
+    "limit_monthly": 300000,
+    "monthly_used": 170000
+  },
+  {
+    "member_id": "DEMO_MEMBER_02",
+    "buy_status": "BLOCKED",
+    "limit_once": 100000,
+    "limit_monthly": 300000,
+    "monthly_used": 0
+  },
+  {
+    "member_id": "DEMO_MEMBER_03",
+    "buy_status": "ACTIVE",
+    "limit_once": 100000,
+    "limit_monthly": 300000,
+    "monthly_used": 250000
+  }
+]
