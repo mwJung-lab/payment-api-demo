@@ -8,6 +8,8 @@ import com.portfolio.payment.entity.PaymentEntity;
 import com.portfolio.payment.mapper.MemberMapper;
 import com.portfolio.payment.mapper.PaymentMapper;
 
+import com.portfolio.payment.pg.PgRouter;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.stereotype.Service;
@@ -72,7 +74,23 @@ public class PaymentCallbackService {
 
         String beforeStatus = payment.getPaymentStatus();
 
-        // 4. 결제금액 일치 여부 체크
+        // 4. CALLBACK 발송 PG사 일치 여부 체크 (CASE 05)
+        if (request.pgType() != null
+                && !request.pgType().isBlank()
+                && !PgRouter.normalize(request.pgType())
+                        .equals(payment.getPgType())) {
+
+            return completeCallback(
+                    request,
+                    beforeStatus,
+                    beforeStatus,
+                    false,
+                    "PG_TYPE_MISMATCH",
+                    "결제 요청 PG사와 CALLBACK PG사가 일치하지 않습니다."
+            );
+        }
+
+        // 4-1. 결제금액 일치 여부 체크
         if (payment.getAmount() != request.amount()) {
 
             return completeCallback(

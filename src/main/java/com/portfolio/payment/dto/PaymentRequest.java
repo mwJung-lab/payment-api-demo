@@ -33,7 +33,29 @@ public record PaymentRequest(
         @JsonProperty("amount")
         @NotNull
         @Positive
-        Long amount
+        Long amount,
+
+        @Schema(
+                description = "PG사 구분값 (미입력 시 MOCK_A)",
+                example = "MOCK_A",
+                allowableValues = {"MOCK_A", "MOCK_B"}
+        )
+        @JsonProperty("pg_type")
+        @Size(max = 30)
+        String pgType
 
 ) {
+
+    /**
+     * PG사 미지정 결제 요청 (기본 PG사 사용)
+     */
+    public PaymentRequest(
+            String merchantUid,
+            String memberId,
+            String basketGroupId,
+            Long amount
+    ) {
+        this(merchantUid, memberId, basketGroupId, amount, null);
+    }
+
 }

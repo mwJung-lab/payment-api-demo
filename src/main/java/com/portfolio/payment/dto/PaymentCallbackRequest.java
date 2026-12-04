@@ -38,7 +38,28 @@ public record PaymentCallbackRequest(
         @JsonProperty("amount")
         @NotNull
         @Positive
-        Long amount
+        Long amount,
+
+        @Schema(
+                description = "CALLBACK 발송 PG사 (입력 시 결제 PG사와 일치 여부 검증)",
+                example = "MOCK_A"
+        )
+        @JsonProperty("pg_type")
+        @Size(max = 30)
+        String pgType
 
 ) {
+
+    /**
+     * PG사 미지정 CALLBACK
+     */
+    public PaymentCallbackRequest(
+            String merchantUid,
+            String transactionId,
+            String status,
+            Long amount
+    ) {
+        this(merchantUid, transactionId, status, amount, null);
+    }
+
 }

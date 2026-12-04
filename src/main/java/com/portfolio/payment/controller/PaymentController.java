@@ -4,6 +4,9 @@ import com.portfolio.payment.dto.PaymentRequest;
 import com.portfolio.payment.dto.PaymentResponse;
 import com.portfolio.payment.dto.PaymentValidationRequest;
 import com.portfolio.payment.dto.PaymentValidationResponse;
+import com.portfolio.payment.dto.PgTypeResponse;
+
+import java.util.List;
 
 import com.portfolio.payment.service.PaymentService;
 import com.portfolio.payment.service.PaymentValidationService;
@@ -58,7 +61,7 @@ public class PaymentController {
      */
 	@Operation(
         summary = "결제 요청 등록",
-        description = "구매한도 및 중복 결제를 검증하고 결제 대기 상태로 등록합니다."
+        description = "구매한도 및 중복 결제를 검증하고, pg_type으로 선택한 PG사에 결제를 요청한 뒤 결제 대기 상태로 등록합니다."
 	)
     @PostMapping
     public PaymentResponse createPayment(
@@ -76,6 +79,19 @@ public class PaymentController {
                     "이미 등록된 결제 요청번호입니다."
             );
         }
+    }
+
+    /**
+     * 지원 PG사 목록 조회
+     */
+    @Operation(
+        summary = "지원 PG사 목록 조회",
+        description = "결제 요청 시 pg_type으로 선택할 수 있는 PG사 목록을 조회합니다."
+    )
+    @GetMapping("/pg-types")
+    public List<PgTypeResponse> getPgTypes() {
+
+        return paymentService.getPgTypes();
     }
 
     /**

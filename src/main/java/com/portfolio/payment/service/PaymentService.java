@@ -3,12 +3,18 @@ package com.portfolio.payment.service;
 import com.portfolio.payment.dto.PaymentRequest;
 import com.portfolio.payment.dto.PaymentResponse;
 import com.portfolio.payment.dto.PaymentValidationResponse;
+import com.portfolio.payment.dto.PgTypeResponse;
 
 import com.portfolio.payment.entity.MemberEntity;
 import com.portfolio.payment.entity.PaymentEntity;
 
 import com.portfolio.payment.mapper.MemberMapper;
 import com.portfolio.payment.mapper.PaymentMapper;
+
+import com.portfolio.payment.pg.PgComponent;
+import com.portfolio.payment.pg.PgPaymentRequest;
+import com.portfolio.payment.pg.PgPaymentResult;
+import com.portfolio.payment.pg.PgRouter;
 
 import lombok.RequiredArgsConstructor;
 
@@ -17,6 +23,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
@@ -24,12 +32,25 @@ public class PaymentService {
     private final MemberMapper memberMapper;
     private final PaymentMapper paymentMapper;
     private final PaymentValidationService paymentValidationService;
+    private final PgRouter pgRouter;
 
     /**
      * 결제 요청 등록
      */
     @Transactional(rollbackFor = Exception.class)
     public PaymentResponse createPayment(PaymentRequest request) {
+
+        // 0. 결제 PG사 선택 (CASE 05, 미입력 시 기본 PG사)
+        PgComponent pgComponent =
+                pgRouter.find(request.pgType()).orElse(null);
+
+        if (pgComponent == null) {
+
+            return PaymentResponse.fail(
+                    "UNSUPPORTED_PG",
+                    "지원하지 않는 PG사입니다. : " + request.pgType()
+            );
+        }
 
         // 1. 회원 정보 조회 및 행 잠금
         MemberEntity member =
@@ -128,27 +149,60 @@ public class PaymentService {
             );
         }
 
-        // 9. 결제 요청 데이터 구성
+        // 9. PG사별 비인증 결제 요청 (CASE 05)
+        PgPaymentResult pgResult = pgComponent.requestPayment(
+                new PgPaymentRequest(
+                        request.merchantUid(),
+                        request.memberId(),
+                        request.amount()
+                )
+        );
+
+        if (!pgResult.accepted()) {
+
+            return PaymentResponse.fail(
+                    "PG_REJECTED",
+                    pgResult.message()
+                            + " (" + pgResult.pgType()
+                            + " : " + pgResult.pgResultCode() + ")"
+            );
+        }
+
+        // 10. 결제 요청 데이터 구성
         PaymentEntity payment = new PaymentEntity();
 
         payment.setMerchantUid(request.merchantUid());
         payment.setMemberId(request.memberId());
         payment.setBasketGroupId(request.basketGroupId());
 
-        payment.setPgType("MOCK_A");
+        payment.setPgType(pgComponent.pgType());
 
         payment.setAmount(request.amount());
         payment.setPaymentStatus("WAIT");
 
-        // 10. 결제 요청 등록
+        // 11. 결제 요청 등록
         paymentMapper.insertPayment(payment);
 
-        // 11. 정상 응답
+        // 12. 정상 응답
         return PaymentResponse.success(
                 "PAYMENT_CREATED",
                 "결제 요청이 등록되었습니다.",
                 payment
         );
+    }
+
+    /**
+     * 지원 PG사 목록 조회
+     */
+    public List<PgTypeResponse> getPgTypes() {
+
+        return pgRouter.supportedComponents()
+                .stream()
+                .map(component -> new PgTypeResponse(
+                        component.pgType(),
+                        component.pgName()
+                ))
+                .toList();
     }
 
     /**

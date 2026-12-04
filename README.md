@@ -4,7 +4,13 @@ Java 21 · Spring Boot 4 · MyBatis · H2 기반 B2C 결제 및 주문 처리 RE
 
 ## 1. 프로젝트 소개
 
-실무에서 경험한 B2C 결제 및 주문 처리, 구매한도 검증, 중복·지연 PG CALLBACK 문제를 독립적인 로컬 목업 프로젝트로 재구성했습니다. 회원 조회부터 결제 요청, 승인 결과 반영, 주문 생성까지 하나의 실행 가능한 백엔드로 구현하고, Swagger UI와 자동화 테스트로 검증할 수 있도록 구성했습니다.
+실무에서 경험한 B2C 결제 및 주문 처리, 구매한도 검증, 다중 PG 공통 결제 모듈, 중복·지연 PG CALLBACK 문제를 독립적인 로컬 목업 프로젝트로 재구성했습니다. 회원 조회부터 결제 요청, 승인 결과 반영, 주문 생성까지 하나의 실행 가능한 백엔드로 구현하고, Swagger UI와 자동화 테스트로 검증할 수 있도록 구성했습니다.
+
+| CASE | 내용 | 버전 |
+| --- | --- | --- |
+| CASE 02 | B2C 결제 API (구매한도 검증, 결제 요청, 주문 생성) | v1.0.0 |
+| CASE 06 | 중복·지연 PG CALLBACK 처리 | v1.0.0 |
+| CASE 05 | PG 비인증 결제 및 공통 API (PgRouter · PgComponent) | v1.1.0 |
 
 - 실제 회사 소스, 운영 데이터, 실제 PG 결제 연동을 사용하지 않는 개인 포트폴리오용 프로젝트입니다.
 - 프론트엔드 없이 Swagger UI로 전체 API를 시연할 수 있습니다.
@@ -37,6 +43,9 @@ flowchart TD
     PC --> PS[PaymentService]
     PC --> CS[PaymentCallbackService]
     PS --> VS
+    PS --> PR[PgRouter]
+    PR --> PGA[MockAPgComponent]
+    PR --> PGB[MockBPgComponent]
     OC --> OS[OrderService]
     MS --> MM[MemberMapper]
     VS --> MM
@@ -61,9 +70,11 @@ sequenceDiagram
     participant D as H2 DB
     participant G as Mock PG / Client
     participant B as PaymentCallbackService
-    C->>P: POST /api/payments
+    C->>P: POST /api/payments (pg_type)
+    P->>P: PgRouter로 PG Component 선택
     P->>D: 회원 행 잠금 및 중복·한도 검증
-    P->>D: PAYMENT INSERT (WAIT)
+    P->>P: PgComponent 비인증 결제 요청
+    P->>D: PAYMENT INSERT (WAIT, PG_TYPE)
     D-->>P: Commit
     P-->>C: PAYMENT_CREATED
     G->>B: POST /api/payments/callback (SUCCESS)
@@ -87,6 +98,7 @@ Mock PG는 별도 외부 서버가 아니라 클라이언트가 CALLBACK API를 
 | 회원 및 구매한도 조회 | MyBatis 조회, Entity와 Response DTO 분리 |
 | 구매 정책 검증 | 회원 상태, 1회 한도, 월간 한도, 입력값 검증 |
 | 결제 요청 | 결제 대기 상태 등록, 결제번호 및 장바구니 중복 검증 |
+| 다중 PG 공통 결제 | `PgComponent` 인터페이스, PG사별 Component, `PgRouter` (Strategy Pattern) |
 | 동시 결제 제어 | 회원 행 잠금(`SELECT FOR UPDATE`), WAIT 금액 합산 |
 | CALLBACK 처리 | 결제번호와 금액 검증, WAIT 상태에서만 결과 반영 |
 | 중복 주문 방지 | 상태 조건 및 DB UNIQUE 제약조건 |
@@ -126,6 +138,35 @@ Service의 상태 검증과 DB UPDATE 조건을 함께 사용하여 이미 확�
 ### 핵심 설계 C. 결제·주문 트랜잭션
 
 정상 승인 시 결제 상태 변경, 주문 생성, 회원 월간 구매금액 갱신을 하나의 트랜잭션으로 묶었습니다. 어느 하나라도 실패하면 모두 롤백되도록 구성했습니다. 주문 테이블의 UNIQUE 제약조건으로 동일 결제 및 동일 회원·장바구니 그룹의 중복 주문 생성도 방지합니다.
+
+### 핵심 설계 D. PG 비인증 결제 및 공통 API (CASE 05)
+
+기존에는 `PaymentService`에서 PG사를 `MOCK_A`로 고정했습니다. CASE 05에서는 PG사별 처리를 Component로 분리하고, 결제 요청의 `pg_type`으로 PG사를 선택하도록 확장했습니다.
+
+```text
+PaymentService
+    └── PgRouter                 pg_type → PgComponent 선택 (Strategy Pattern)
+          ├── MockAPgComponent   가상 PG사 A (응답코드 0000)
+          └── MockBPgComponent   가상 PG사 B (응답코드 OK / E_LIMIT, 1회 승인한도 50,000원)
+```
+
+| 구성 | 역할 |
+| --- | --- |
+| `PgComponent` | 공통 결제 처리 규격 (`pgType`, `pgName`, `requestPayment`) |
+| `PgPaymentRequest` / `PgPaymentResult` | PG 공통 요청·응답. PG사 고유 응답코드는 `pgResultCode`로 보존 |
+| `MockAPgComponent`, `MockBPgComponent` | PG사별 요청 처리 및 고유 응답을 공통 결과로 변환 |
+| `PgRouter` | 등록된 모든 `PgComponent` Bean을 `pgType` 기준 Map으로 관리, 중복 `pgType`은 기동 시 오류 |
+
+- 신규 PG사는 `PgComponent`를 구현한 Bean을 추가하는 것만으로 확장되며, `PaymentService`는 수정하지 않습니다.
+- `pg_type` 미입력 시 기존과 동일하게 `MOCK_A`를 사용하므로 CASE 02·06의 API 호환성이 유지됩니다. 대소문자와 앞뒤 공백은 정규화합니다.
+- 지원하지 않는 PG사는 회원 잠금 전에 `UNSUPPORTED_PG`로 거절하고, PG사가 거절하면 `PG_REJECTED`를 반환하며 결제 데이터를 등록하지 않습니다.
+- CALLBACK 요청에 선택 항목 `pg_type`을 전달하면 결제 PG사와 일치하는지 검증하고, 다르면 `PG_TYPE_MISMATCH`로 미반영 이력을 남깁니다.
+
+| 결과 코드 | 상황 |
+| --- | --- |
+| `UNSUPPORTED_PG` | 등록되지 않은 PG사 요청 |
+| `PG_REJECTED` | PG사 자체 정책으로 결제 요청 거절 (예: MOCK_B 1회 승인한도 초과) |
+| `PG_TYPE_MISMATCH` | 결제 PG사와 다른 PG사의 CALLBACK 수신 |
 
 ## 5. 데이터베이스 구조
 
@@ -244,7 +285,8 @@ H2 Console 접속 설정:
 | GET | `/api/members` | 회원 목록 |
 | GET | `/api/members/{memberId}` | 회원 상세 |
 | POST | `/api/payments/validate` | 구매 가능 여부 사전 검증 |
-| POST | `/api/payments` | 결제 요청 등록 |
+| GET | `/api/payments/pg-types` | 지원 PG사 목록 |
+| POST | `/api/payments` | 결제 요청 등록 (선택적 `pg_type`) |
 | GET | `/api/payments/{paymentId}` | 결제 상세 |
 | POST | `/api/payments/callback` | Mock PG 승인·실패 결과 반영 |
 | GET | `/api/orders` | 전체 주문 목록 (선택적 `member_id` 필터) |
@@ -301,12 +343,35 @@ H2 Console 접속 설정:
 - `GET /api/members/DEMO_MEMBER_01`: `monthly_used: 220000`, `monthly_remain: 80000`
 - H2 Console에서 `PAYMENT_CALLBACK_LOG`의 상태 및 반영 여부 확인
 
+#### 6. PG사 선택 결제 (CASE 05)
+
+`GET /api/payments/pg-types`로 지원 PG사(`MOCK_A`, `MOCK_B`)를 확인한 뒤 `pg_type`을 지정하여 결제를 요청합니다.
+
+```json
+{
+    "merchant_uid": "DEMO_B2C_0002",
+    "member_id": "DEMO_MEMBER_01",
+    "basket_group_id": "BASKET_002",
+    "amount": 30000,
+    "pg_type": "MOCK_B"
+}
+```
+
+기대 응답: `PAYMENT_CREATED`, `pg_type: MOCK_B`. 같은 요청에서 `pg_type`을 `MOCK_Z`로 바꾸면 `UNSUPPORTED_PG`, `amount`를 50,000원 초과로 바꾸면 MOCK_B 승인한도 초과로 `PG_REJECTED`를 기대합니다.
+
 ## 8. 자동화 테스트
 
-`PaymentIntegrationTest.java`에는 총 19개의 테스트 실행 케이스가 정의되어 있습니다. 실제 성공 건수는 아래 명령으로 생성되는 테스트 리포트에서 확인할 수 있습니다.
+| 테스트 클래스 | 범위 | 실행 케이스 |
+| --- | --- | ---: |
+| `PaymentIntegrationTest` | CASE 02, CASE 06 | 19 |
+| `PgRoutingIntegrationTest` | CASE 05 | 8 |
+| `PaymentApiDemoApplicationTests` | Spring Context 로딩 | 1 |
+
+실제 성공 건수는 아래 명령으로 생성되는 테스트 리포트에서 확인할 수 있습니다.
 
 ```cmd
 gradlew.bat test --tests "com.portfolio.payment.PaymentIntegrationTest" --console=plain
+gradlew.bat test --tests "com.portfolio.payment.PgRoutingIntegrationTest" --console=plain
 ```
 
 전체 테스트:
@@ -330,6 +395,10 @@ gradlew.bat clean test --console=plain
 | 동시 결제 요청 2건 | 1건 등록, 1건 월간 한도 초과 차단 |
 | 동시 CALLBACK 8건 | 승인 반영 1건, 중복 7건, 주문 1건, 로그 8건 |
 | 트랜잭션 롤백 | 회원 사용금액 갱신 실패 시 결제 WAIT 유지, 주문 0건, 재호출 검증 |
+| PG 라우팅 (CASE 05) | Component 자동 등록, 대소문자 정규화, 미입력 시 MOCK_A, PG 목록 API |
+| MOCK_B 결제 (CASE 05) | MOCK_B 결제 요청 → MOCK_B CALLBACK → 주문 생성 |
+| PG 오류 (CASE 05) | 미지원 PG `UNSUPPORTED_PG`, MOCK_B 한도 초과 `PG_REJECTED`, CALLBACK `PG_TYPE_MISMATCH` |
+| PG 확장성 (CASE 05) | Component 추가만으로 신규 PG 라우팅, 중복 `pgType` 등록 시 오류 |
 
 테스트는 개발 DB와 다른 `payment_test_db`를 사용하며, 테스트마다 동일한 회원 데이터를 초기화합니다. 동시성 테스트는 실제 Service 트랜잭션을 별도 스레드에서 호출하며, MockMvc 테스트는 HTTP 요청 처리 및 DB 연동을 검증합니다. 이 테스트의 결과는 H2 기반 목업 환경에 한정됩니다.
 
@@ -372,6 +441,7 @@ payment-api-demo/
 │   │   │   ├── dto/               # 요청 및 응답
 │   │   │   ├── entity/            # DB 매핑 객체
 │   │   │   ├── mapper/            # MyBatis 인터페이스
+│   │   │   ├── pg/                # PG 공통 규격, PG사별 Component, PgRouter
 │   │   │   └── service/           # 업무 로직 및 트랜잭션
 │   │   └── resources/
 │   │       ├── mapper/            # MyBatis XML
@@ -379,7 +449,8 @@ payment-api-demo/
 │   │       ├── application.properties
 │   │       └── schema.sql
 │   └── test/java/com/portfolio/payment/
-│       └── PaymentIntegrationTest.java
+│       ├── PaymentIntegrationTest.java
+│       └── PgRoutingIntegrationTest.java
 ├── build.gradle
 ├── settings.gradle
 ├── gradlew
@@ -392,7 +463,8 @@ payment-api-demo/
 현재 프로젝트는 로컬 데모 환경에서 구매 정책과 결제 상태 관리, 트랜잭션 정합성을 설명하는 데 목적이 있습니다. 운영용 결제 시스템으로 바로 사용할 수 없습니다.
 
 - 실제 PG 인증, 서명 검증, 서버 간 승인 확인 및 정산 대사 미구현
-- PG별 거래번호 유일성 관리 및 다중 PG 공통 인터페이스 확장 예정
+- Mock PG Component는 외부 통신 없이 응답을 모의하며, 실제 PG API 호출·타임아웃·재시도 정책 미구현
+- PG별 거래번호 유일성 관리 및 PG사별 CALLBACK 규격 변환 미구현
 - 결제 대기 만료, 결제 취소, 월 변경 시 구매한도 집계 정책 미구현
 - 인증·인가 및 목록 페이징 미구현; Swagger와 H2 Console은 로컬 테스트용
 - DB 예외 시 독립적인 실패 감사 로그 및 재처리 정책 추가 필요
