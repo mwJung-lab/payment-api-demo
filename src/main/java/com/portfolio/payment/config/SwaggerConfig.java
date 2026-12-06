@@ -16,13 +16,14 @@ public class SwaggerConfig {
                 .info(
                         new Info()
                                 .title("Payment API Demo")
-                                .version("1.0.0")
+                                .version("1.1.0")
                                 .description("""
                                         B2C 결제 및 주문 처리 API
 
                                         - 회원 정보 및 구매한도 조회
                                         - 구매 가능 여부 검증
                                         - 결제 요청 및 중복 결제 방지
+                                        - PG사별 비인증 결제 분기 (Mock PG A/B)
                                         - Mock PG CALLBACK 처리
                                         - 중복 및 지연 CALLBACK 방지
                                         - 주문 생성 및 구매금액 갱신

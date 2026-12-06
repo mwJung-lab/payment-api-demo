@@ -416,6 +416,16 @@ gradlew.bat clean test --console=plain
 
 ![지연 CALLBACK 차단](docs/06_delayed_callback.png)
 
+### PG사별 결제 분기 (CASE 05)
+
+`pg_type`을 `MOCK_B`로 지정하면 Mock PG B Component로 라우팅되고, Mock PG B의 1회 승인한도(50,000원)를 넘는 요청은 `PG_REJECTED`로 거절됩니다.
+
+![MOCK_B 승인한도 초과 거절](docs/14_pg_rejected.png)
+
+### JUnit 테스트 결과
+
+![JUnit 전체 테스트 28건](docs/10_junit_test_summary.png)
+
 ### 그 외 실행 증빙
 
 | 화면 | 링크 |
@@ -424,8 +434,10 @@ gradlew.bat clean test --console=plain
 | 결제 요청 등록 | [03_payment_request.png](docs/03_payment_request.png) |
 | 중복 CALLBACK 차단 | [05_duplicate_callback.png](docs/05_duplicate_callback.png) |
 | 주문 목록 조회 | [07_order_list.png](docs/07_order_list.png) |
-
-추가 증빙으로 회원 구매금액 조회, H2 CALLBACK 이력, JUnit 요약 및 상세 리포트 화면을 `docs/`에 보관할 수 있습니다.
+| H2 CALLBACK 이력 | [08_callback_log.png](docs/08_callback_log.png), [09_callback_log.png](docs/09_callback_log.png) |
+| 지원 PG사 목록 조회 (CASE 05) | [13_pg_types.png](docs/13_pg_types.png) |
+| JUnit 구매한도 검증 케이스 상세 (7건) | [11_junit_test_detail.png](docs/11_junit_test_detail.png) |
+| JUnit PG 라우팅 테스트 상세 (8건) | [12_junit_pg_routing.png](docs/12_junit_pg_routing.png) |
 
 ## 10. 프로젝트 구조
 
